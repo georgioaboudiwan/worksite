@@ -34,7 +34,8 @@ function avatar(name, cls = '') {
 }
 const locked = x => !!(x && (x.paid_by || x.until)) && !S.data.admin;
 const memberName = id => { const m = (S.data.team || []).find(x => x.id === id); return m ? m.email.split('@')[0] : ''; };
-const hasScopes = () => !isForeman() && S.data.workers.some(w => w.assigned_to);
+const allData = () => S.full || S.data;
+const hasScopes = () => !isForeman() && allData().workers.some(w => w.assigned_to);
 const inScope = w => !hasScopes() || S.scope === 'all' || (S.scope === 'mine' ? !w.assigned_to || w.assigned_to === S.data.me : w.assigned_to === S.scope);
 const planWorkers = () => activeWorkers().filter(inScope);
 const selKey = (wid, day) => `${wid}|${day}`;
@@ -77,11 +78,25 @@ function infoSheet(title, lines) {
   sheet(title, form, async () => {}, null, { saveLabel: t('done') });
 }
 
+const SCOPED_VIEWS = new Set(['dashboard', 'planner', 'workers', 'payments', 'sites', 'site']);
+const scopeKey = () => `worksite_scope_${S.data?.me || ''}`;
+function setScope(k) {
+  S.scope = k;
+  try { localStorage.setItem(scopeKey(), k); } catch {}
+}
+function scopedData(d) {
+  if (!hasScopes() || S.scope === 'all') return d;
+  const workers = d.workers.filter(inScope);
+  const ids = new Set(workers.map(w => w.id));
+  const keep = x => ids.has(x.worker_id);
+  return { ...d, workers, entries: d.entries.filter(keep), payments: d.payments.filter(keep), adjustments: (d.adjustments || []).filter(keep) };
+}
+
 function scopeBar() {
   if (!hasScopes()) return null;
-  const owners = [...new Set(S.data.workers.filter(w => w.active && w.assigned_to && w.assigned_to !== S.data.me).map(w => w.assigned_to))];
+  const owners = [...new Set(allData().workers.filter(w => w.active && w.assigned_to && w.assigned_to !== S.data.me).map(w => w.assigned_to))];
   const opts = [['mine', t('myWorkers')], ['all', t('allWorkers')], ...owners.map(id => [id, memberName(id) || '?'])];
-  return h('div', { class: 'brushes scope' }, opts.map(([k, label]) => h('button', { class: 'brush' + (S.scope === k ? ' on' : ''), onclick: () => { S.scope = k; S.sel = null; render(); } }, label)));
+  return h('div', { class: 'brushes scope' }, opts.map(([k, label]) => h('button', { class: 'brush' + (S.scope === k ? ' on' : ''), onclick: () => { setScope(k); S.sel = null; render(); } }, label)));
 }
 
 function settleSheet(pre = {}) {
@@ -439,7 +454,7 @@ function viewDashboard() {
       h('div', { class: 'hb-t' }, h('span', null, id && dot(siteColor(id)), siteById(id)?.name || t('noSite')), h('b', null, usd(v))),
       h('div', { class: 'hb' }, h('span', { style: { width: `${(v / smax) * 100}%`, background: id ? siteColor(id) : 'var(--muted)' } }))))) : empty(t('noData')));
 
-  return h('div', { class: 'view' }, approvalsCard(), paydayCard(), periodBar(), kpis, strip, h('div', { class: 'grid2' }, chart, sites), table,
+  return h('div', { class: 'view' }, approvalsCard(), scopeBar(), paydayCard(), periodBar(), kpis, strip, h('div', { class: 'grid2' }, chart, sites), table,
     fab(t('addPayment'), () => editPayment()));
 }
 
@@ -960,7 +975,7 @@ function editWorker(w = {}) {
   const team = S.data.team || [];
   const roleOf = m => m.role === 'main' ? t('mainOwner') : m.role === 'owner' ? t('partner') : t('foreman');
   const asg = team.length > 1 && h('select', { name: 'assigned_to' }, h('option', { value: '' }, t('everyone')), team.map(m => h('option', { value: m.id }, `${m.email} · ${roleOf(m)}`)));
-  if (asg) asg.value = w.id ? (w.assigned_to || '') : S.scope === 'mine' ? (S.data.me || '') : S.scope === 'all' ? '' : S.scope;
+  if (asg) asg.value = w.id ? (w.assigned_to || '') : (S.scope === 'mine' || S.scope === 'all') ? (S.data.me || '') : S.scope;
   const form = h('form', { class: 'form' },
     field(t('name'), f.name), field(t('trade'), f.trade), field(`${t('rate')} (USD)`, f.daily_rate), field(t('phone'), f.phone), asg && field(t('responsible'), asg), field(t('notes'), f.notes),
     h('label', { class: 'check' }, f.active, h('span', null, t('active'))));
@@ -1067,7 +1082,7 @@ function viewPayments() {
   const groups = new Map();
   ps.forEach(p => { if (!groups.has(p.paid_on)) groups.set(p.paid_on, []); groups.get(p.paid_on).push(p); });
   const st = stats(null, r);
-  return h('div', { class: 'view' },
+  return h('div', { class: 'view' }, scopeBar(),
     h('button', { class: 'btn wide', onclick: () => settleSheet() }, icon('money'), ' ', t('payUntil')),
     periodBar(),
     h('div', { class: 'kpis three' }, kpi(t('paid'), usd(st.paid), st.advances ? `${t('advances')}: ${usd(st.advances)}` : lbp(st.paid), 'good'), kpi(t('earned'), usd(st.earned)),
@@ -1085,7 +1100,7 @@ function viewSites() {
   const r = curRange();
   const list = [...S.data.sites].sort((a, b) => (b.active - a.active) || a.name.localeCompare(b.name));
   const td = S.data.entries.filter(e => e.day === today() && e.status !== 'absent');
-  return h('div', { class: 'view' }, periodBar(),
+  return h('div', { class: 'view' }, scopeBar(), periodBar(),
     list.length ? h('div', { class: 'wlist' }, list.map(s => {
       const st = siteStats(s.id, r);
       const here = td.filter(e => e.site_id === s.id).length;
@@ -1620,7 +1635,10 @@ function normalize() {
 function landing() {
   S.anchor = today();
   S.sel = null;
-  S.scope = !isForeman() && S.data.workers.some(w => w.assigned_to === S.data.me) ? 'mine' : 'all';
+  let saved = null;
+  try { saved = localStorage.getItem(scopeKey()); } catch {}
+  const valid = k => k === 'mine' || k === 'all' || S.data.workers.some(w => w.assigned_to === k);
+  S.scope = saved && valid(saved) ? saved : (!isForeman() && S.data.workers.some(w => w.assigned_to) ? 'mine' : 'all');
   if (isForeman()) { S.view = 'planner'; S.period = 'day'; }
   else { S.view = 'dashboard'; S.period = S.data.biz.period || 'week'; }
 }
@@ -1685,7 +1703,12 @@ function render() {
   const oldGrid = root.querySelector('.grid-wrap');
   const keepGrid = oldGrid && S.lastView === S.view && S.lastPeriod === S.period ? { l: oldGrid.scrollLeft, t: oldGrid.scrollTop } : null;
   S.lastView = S.view; S.lastPeriod = S.period;
-  const view = views[S.view]();
+  let view;
+  if (SCOPED_VIEWS.has(S.view) && !S.full) {
+    S.full = S.data;
+    S.data = scopedData(S.full);
+    try { view = views[S.view](); } finally { S.data = S.full; S.full = null; }
+  } else view = views[S.view]();
   if (S.slide) { view.classList.add('from-' + S.slide); S.slide = null; }
   const fabEl = view.querySelector(':scope > .selbar') || view.querySelector(':scope > .fab');
   if (fabEl) $fab.replaceChildren(fabEl); else $fab.replaceChildren();

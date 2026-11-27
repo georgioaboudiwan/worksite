@@ -348,11 +348,13 @@ async function notifyDeleteRequest(env, user, n) {
     : { title: 'Deletion waiting for your approval', body: `${user.email}: ${n}`, url: '/' });
 }
 
-async function owedByOwner(env, owner) {
-  const r = await env.DB.prepare(`SELECT
-    (SELECT COALESCE(SUM(amount),0) FROM entries WHERE owner_id = ?1)
-    + (SELECT COALESCE(SUM(CASE WHEN kind = 'deduction' THEN -amount ELSE amount END),0) FROM adjustments WHERE owner_id = ?1)
-    - (SELECT COALESCE(SUM(amount),0) FROM payments WHERE owner_id = ?1) AS owed`).bind(owner).first();
+async function owedByOwner(env, owner, userId = null) {
+  const scope = userId ? ' AND worker_id IN (SELECT id FROM workers WHERE owner_id = ?1 AND (assigned_to IS NULL OR assigned_to = ?2))' : '';
+  const stmt = env.DB.prepare(`SELECT
+    (SELECT COALESCE(SUM(amount),0) FROM entries WHERE owner_id = ?1${scope})
+    + (SELECT COALESCE(SUM(CASE WHEN kind = 'deduction' THEN -amount ELSE amount END),0) FROM adjustments WHERE owner_id = ?1${scope})
+    - (SELECT COALESCE(SUM(amount),0) FROM payments WHERE owner_id = ?1${scope}) AS owed`);
+  const r = await (userId ? stmt.bind(owner, userId) : stmt.bind(owner)).first();
   return r?.owed || 0;
 }
 
@@ -428,11 +430,14 @@ async function paydayPush(env) {
     AND EXISTS (SELECT 1 FROM push_subs p WHERE p.user_id = b.owner_id)
     AND NOT EXISTS (SELECT 1 FROM weekly_reports r WHERE r.owner_id = b.owner_id AND r.week = ?)`).bind(dow, 'push:' + iso).all();
   for (const r of results) {
-    const owed = await owedByOwner(env, r.owner_id);
     const ar = (r.lang || 'ar') === 'ar';
-    await sendPush(env, await ownerIds(env, r.owner_id), ar
-      ? { title: 'اليوم يوم الدفع', body: owed > 0.009 ? `المستحق للعمّال: ${money(owed)}` : 'لا يوجد مبلغ مستحق للعمّال', url: '/' }
-      : { title: 'Payday today', body: owed > 0.009 ? `You owe ${money(owed)} to your workers` : 'Nothing owed', url: '/' });
+    const split = await env.DB.prepare('SELECT 1 FROM workers WHERE owner_id = ? AND assigned_to IS NOT NULL LIMIT 1').bind(r.owner_id).first();
+    for (const uid of await ownerIds(env, r.owner_id)) {
+      const owed = await owedByOwner(env, r.owner_id, split ? uid : null);
+      await sendPush(env, [uid], ar
+        ? { title: 'اليوم يوم الدفع', body: owed > 0.009 ? `المستحق لعمّالك: ${money(owed)}` : 'لا يوجد مبلغ مستحق لعمّالك', url: '/' }
+        : { title: 'Payday today', body: owed > 0.009 ? `You owe ${money(owed)} to your workers` : 'Nothing owed', url: '/' });
+    }
     await env.DB.prepare("INSERT INTO weekly_reports (owner_id, week, sent_at) VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%fZ','now')) ON CONFLICT DO NOTHING").bind(r.owner_id, 'push:' + iso).run();
   }
 }

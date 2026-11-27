@@ -1,5 +1,15 @@
 export const CHANGELOG = [
   {
+    version: '1.12.0',
+    date: '2026-11-27',
+    items: [
+      { en: 'Each person now sees only their own workers on every page: home, planner, workers, projects and payments.', ar: 'يرى كل شخص عمّاله فقط في كل الصفحات: الرئيسية والتخطيط والعمّال والمشاريع والدفعات.' },
+      { en: 'Switch to all workers or another person’s workers from the buttons at the top. The app remembers your choice.', ar: 'يمكن عرض جميع العمّال أو عمّال شخص آخر من الأزرار في الأعلى، ويتذكر التطبيق اختيارك.' },
+      { en: 'New workers are assigned to the person who adds them.', ar: 'يُعيَّن العامل الجديد تلقائياً للشخص الذي أضافه.' },
+      { en: 'The payday reminder shows each person what they owe to their own workers.', ar: 'تذكير يوم الدفع يُظهر لكل شخص المبلغ المستحق لعمّاله.' }
+    ]
+  },
+  {
     version: '1.11.0',
     date: '2026-11-20',
     items: [
