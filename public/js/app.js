@@ -61,8 +61,14 @@ function payInfo(wid, until = today()) {
   const paidUntil = S.data.payments.filter(p => p.worker_id === wid && p.until).map(p => p.until).sort().pop() || null;
   const earned = sum(S.data.entries.filter(e => e.worker_id === wid && e.day <= until && !e.del_by), e => e.amount)
     + sum(S.data.adjustments.filter(a => a.worker_id === wid && a.day <= until), adjSigned);
-  const due = round2(earned - sum(S.data.payments.filter(p => p.worker_id === wid), p => p.amount));
-  return { paidDays, unpaidDays, paidUntil, due };
+  const given = sum(S.data.payments.filter(p => p.worker_id === wid), p => p.amount);
+  const due = round2(earned - given);
+  const open = round2(sum(S.data.entries.filter(e => e.worker_id === wid && !e.paid_by && !e.del_by && e.day <= until), e => e.amount)
+    + sum(S.data.adjustments.filter(a => a.worker_id === wid && !a.paid_by && a.day <= until), adjSigned));
+  const credit = round2(given - sum(S.data.entries.filter(e => e.worker_id === wid && e.paid_by), e => e.amount)
+    - sum(S.data.adjustments.filter(a => a.worker_id === wid && a.paid_by), adjSigned));
+  const hasLoose = S.data.payments.some(p => p.worker_id === wid && !p.until);
+  return { paidDays, unpaidDays, paidUntil, due, open, adv: Math.max(credit, 0), prev: Math.max(-credit, 0), hasLoose };
 }
 
 async function refreshData() {
@@ -116,19 +122,33 @@ function settleSheet(pre = {}) {
   };
   const draw = () => {
     const u = until.value || today();
-    const keep = new Map([...rows].map(([k, r]) => [k, r.cb.checked]));
+    const keepRows = new Map([...rows].map(([k, r]) => [k, { on: r.cb.checked, val: r.amt.value, deduct: r.deduct() }]));
     rows.clear();
-    const ws = S.data.workers.filter(w => inScope(w) && (w.active || payInfo(w.id, u).due > 0.009)).sort((a, b) => a.name.localeCompare(b.name));
+    const ws = S.data.workers.filter(w => inScope(w) && (w.active || payInfo(w.id, u).due > 0.009 || payInfo(w.id, u).unpaidDays > 0)).sort((a, b) => a.name.localeCompare(b.name));
     list.replaceChildren(...ws.map(w => {
       const info = payInfo(w.id, u);
-      const on = keep.has(w.id) ? keep.get(w.id) : pre.worker_id ? pre.worker_id === w.id : info.due > 0.009;
+      const prevRow = keepRows.get(w.id);
+      let deduct = prevRow ? prevRow.deduct : true;
+      const calc = () => round2(Math.max(info.open + info.prev - (deduct ? info.adv : 0), 0));
+      const on = prevRow ? prevRow.on : pre.worker_id ? pre.worker_id === w.id : info.due > 0.009 || info.unpaidDays > 0;
       const cb = h('input', { type: 'checkbox', checked: on, onchange: total });
-      const amt = h('input', { type: 'number', class: 'amt', inputmode: 'decimal', min: '0', step: 'any', value: info.due > 0.009 ? info.due : '', 'aria-label': t('amount'), oninput: total });
-      rows.set(w.id, { cb, amt });
+      const amt = h('input', { type: 'number', class: 'amt', inputmode: 'decimal', min: '0', step: 'any', value: prevRow ? prevRow.val : calc() || '', placeholder: '0', 'aria-label': t('amount'), oninput: total });
+      const row = { cb, amt, info, deduct: () => deduct };
+      rows.set(w.id, row);
+      const iso = v => `\u2066${usd(v)}\u2069`;
+      const facts = [`${t('unpaidDays')}: ${daysTxt(info.unpaidDays)}`, info.unpaidDays > 0 && `${t('earnedForDays')} ${iso(info.open)}`, info.prev > 0.009 && `${t('prevBalance')} ${iso(info.prev)}`, info.paidUntil && `${t('paidUntil')} ${dayLabel(info.paidUntil)}`].filter(Boolean).join(' · ');
+      const advBtn = info.adv > 0.009 && h('button', { type: 'button', class: 'adv-tog' + (deduct ? ' on' : ''), 'aria-pressed': String(deduct), onclick: () => {
+        deduct = !deduct;
+        advBtn.classList.toggle('on', deduct);
+        advBtn.setAttribute('aria-pressed', String(deduct));
+        advBtn.textContent = `${t(deduct ? 'advDeducted' : 'advKept')} ${iso(info.adv)}`;
+        amt.value = calc() || '';
+        cb.checked = true;
+        total();
+      } }, `${t(deduct ? 'advDeducted' : 'advKept')} ${iso(info.adv)}`);
       return h('li', null,
-        h('label', { class: 'check' }, cb, h('span', null, h('b', null, w.name),
-          h('small', { class: 'muted block' }, [`${t('unpaidDays')}: ${daysTxt(info.unpaidDays)}`, info.paidUntil && `${t('paidUntil')} ${dayLabel(info.paidUntil)}`].filter(Boolean).join(' · ')))),
-        amt);
+        h('label', { class: 'check' }, cb, h('span', null, h('b', null, w.name), h('small', { class: 'muted block' }, facts))),
+        h('div', { class: 'settle-r' }, amt, advBtn));
     }));
     if (!ws.length) list.append(h('li', { class: 'muted' }, t('nothingDue')));
     total();
@@ -144,7 +164,10 @@ function settleSheet(pre = {}) {
   const form = h('form', { class: 'form' }, h('p', { class: 'muted' }, t('payUntilHint')), field(t('untilDate'), until), list, totalEl,
     h('div', { class: 'row2' }, field(t('method'), method), field(t('currency'), curSeg)), rateF, field(t('note'), note));
   sheet(t('payUntil'), form, async () => {
-    const items = [...rows].filter(([, r]) => r.cb.checked && Number(r.amt.value) > 0).map(([worker_id, r]) => ({ worker_id, amount: round2(Number(r.amt.value)) }));
+    const picked = [...rows].filter(([, r]) => r.cb.checked);
+    const bad = picked.find(([, r]) => !(Number(r.amt.value) > 0) && !(r.info.hasLoose && r.info.unpaidDays > 0));
+    if (bad) throw new Error(t('needAmount', { name: workerById(bad[0])?.name || '' }));
+    const items = picked.map(([worker_id, r]) => ({ worker_id, amount: Math.max(round2(Number(r.amt.value) || 0), 0) }));
     if (!items.length) throw new Error(t('chooseWorkers'));
     if (!confirm(t('confirmSettle', { amount: usd(sum(items, i => i.amount)), n: items.length, date: dayLabel(until.value) }))) throw Object.assign(new Error(''), { silent: true });
     await S.store.settle({ until: until.value, paid_on: today(), currency: cur, lbp_rate: Math.round(Number(rate.value)), method: method.value, note: note.value.trim() || null, items });

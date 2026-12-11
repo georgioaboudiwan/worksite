@@ -1,5 +1,14 @@
 export const CHANGELOG = [
   {
+    version: '1.13.0',
+    date: '2026-12-11',
+    items: [
+      { en: 'Pay up to a date: each worker shows what he earned for the open days and any advance already given.', ar: 'الدفع حتى تاريخ: يظهر لكل عامل المستحق عن الأيام المفتوحة وأي سلفة سبق دفعها.' },
+      { en: 'Choose per worker whether to deduct the advance now or keep it for later.', ar: 'يمكن لكل عامل اختيار خصم السلفة الآن أو تأجيلها لدفعة لاحقة.' },
+      { en: 'Days fully covered by an earlier payment can be marked as paid with no extra amount.', ar: 'يمكن تسجيل الأيام المغطاة بدفعة سابقة كمدفوعة دون إدخال مبلغ إضافي.' }
+    ]
+  },
+  {
     version: '1.12.0',
     date: '2026-11-27',
     items: [

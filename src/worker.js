@@ -728,7 +728,7 @@ async function api(req, env, url, ctx) {
     const note = b.note == null ? null : String(b.note).trim().slice(0, 500) || null;
     const clean2 = items.map(it => {
       const amount = Math.round(Number(it.amount) * 100) / 100;
-      if (!ID_RE.test(String(it.worker_id)) || !(amount > 0)) throw new HttpError(400, 'Invalid item');
+      if (!ID_RE.test(String(it.worker_id)) || !(amount >= 0)) throw new HttpError(400, 'Invalid item');
       return { worker_id: String(it.worker_id), amount };
     });
     if (new Set(clean2.map(i => i.worker_id)).size !== clean2.length) throw new HttpError(400, 'Duplicate worker');
@@ -737,12 +737,20 @@ async function api(req, env, url, ctx) {
     const stmts = [];
     const out = [];
     for (const it of clean2) {
-      const pid = crypto.randomUUID();
+      let pid;
+      if (it.amount > 0) {
+        pid = crypto.randomUUID();
+        stmts.push(env.DB.prepare(`INSERT INTO payments (id, owner_id, worker_id, paid_on, kind, amount, currency, lbp_amount, lbp_rate, method, note, until)
+          VALUES (?, ?, ?, ?, 'wage', ?, ?, ?, ?, ?, ?, ?)`).bind(pid, owner, it.worker_id, paidOn, it.amount, currency,
+          currency === 'LBP' ? Math.round(it.amount * rate) : null, currency === 'LBP' ? rate : null, pm, note, until));
+      } else {
+        const prev = await env.DB.prepare('SELECT id FROM payments WHERE owner_id = ? AND worker_id = ? AND until IS NULL ORDER BY paid_on DESC, rowid DESC LIMIT 1').bind(owner, it.worker_id).first();
+        if (!prev) throw new HttpError(400, 'No earlier payment covers these days');
+        pid = prev.id;
+        stmts.push(env.DB.prepare('UPDATE payments SET until = ? WHERE id = ? AND owner_id = ?').bind(until, pid, owner));
+      }
       out.push({ ...it, id: pid });
       stmts.push(
-        env.DB.prepare(`INSERT INTO payments (id, owner_id, worker_id, paid_on, kind, amount, currency, lbp_amount, lbp_rate, method, note, until)
-          VALUES (?, ?, ?, ?, 'wage', ?, ?, ?, ?, ?, ?, ?)`).bind(pid, owner, it.worker_id, paidOn, it.amount, currency,
-          currency === 'LBP' ? Math.round(it.amount * rate) : null, currency === 'LBP' ? rate : null, pm, note, until),
         env.DB.prepare("UPDATE entries SET paid_by = ? WHERE owner_id = ? AND worker_id = ? AND day <= ? AND paid_by IS NULL AND del_by IS NULL AND status = 'worked'").bind(pid, owner, it.worker_id, until),
         env.DB.prepare('UPDATE adjustments SET paid_by = ? WHERE owner_id = ? AND worker_id = ? AND day <= ? AND paid_by IS NULL').bind(pid, owner, it.worker_id, until));
     }
