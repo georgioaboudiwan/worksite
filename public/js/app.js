@@ -122,7 +122,7 @@ function settleSheet(pre = {}) {
   };
   const draw = () => {
     const u = until.value || today();
-    const keepRows = new Map([...rows].map(([k, r]) => [k, { on: r.cb.checked, val: r.amt.value, deduct: r.deduct() }]));
+    const keepRows = new Map([...rows].map(([k, r]) => [k, { on: r.cb.checked, val: r.edited ? r.amt.value : null, deduct: r.deduct() }]));
     rows.clear();
     const ws = S.data.workers.filter(w => inScope(w) && (w.active || payInfo(w.id, u).due > 0.009 || payInfo(w.id, u).unpaidDays > 0)).sort((a, b) => a.name.localeCompare(b.name));
     list.replaceChildren(...ws.map(w => {
@@ -132,8 +132,8 @@ function settleSheet(pre = {}) {
       const calc = () => round2(Math.max(info.open + info.prev - (deduct ? info.adv : 0), 0));
       const on = prevRow ? prevRow.on : pre.worker_id ? pre.worker_id === w.id : info.due > 0.009 || info.unpaidDays > 0;
       const cb = h('input', { type: 'checkbox', checked: on, onchange: total });
-      const amt = h('input', { type: 'number', class: 'amt', inputmode: 'decimal', min: '0', step: 'any', value: prevRow ? prevRow.val : calc() || '', placeholder: '0', 'aria-label': t('amount'), oninput: total });
-      const row = { cb, amt, info, deduct: () => deduct };
+      const amt = h('input', { type: 'number', class: 'amt', inputmode: 'decimal', min: '0', step: 'any', value: prevRow?.val != null ? prevRow.val : calc() || '', placeholder: '0', 'aria-label': t('amount'), oninput: () => { row.edited = true; total(); } });
+      const row = { cb, amt, info, deduct: () => deduct, edited: prevRow?.val != null };
       rows.set(w.id, row);
       const iso = v => `\u2066${usd(v)}\u2069`;
       const facts = [`${t('unpaidDays')}: ${daysTxt(info.unpaidDays)}`, info.unpaidDays > 0 && `${t('earnedForDays')} ${iso(info.open)}`, info.prev > 0.009 && `${t('prevBalance')} ${iso(info.prev)}`, info.paidUntil && `${t('paidUntil')} ${dayLabel(info.paidUntil)}`].filter(Boolean).join(' · ');
@@ -143,6 +143,7 @@ function settleSheet(pre = {}) {
         advBtn.setAttribute('aria-pressed', String(deduct));
         advBtn.textContent = `${t(deduct ? 'advDeducted' : 'advKept')} ${iso(info.adv)}`;
         amt.value = calc() || '';
+        row.edited = false;
         cb.checked = true;
         total();
       } }, `${t(deduct ? 'advDeducted' : 'advKept')} ${iso(info.adv)}`);
