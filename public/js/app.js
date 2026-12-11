@@ -128,7 +128,7 @@ function settleSheet(pre = {}) {
     list.replaceChildren(...ws.map(w => {
       const info = payInfo(w.id, u);
       const prevRow = keepRows.get(w.id);
-      let deduct = prevRow ? prevRow.deduct : true;
+      let deduct = prevRow ? prevRow.deduct : false;
       const calc = () => round2(Math.max(info.open + info.prev - (deduct ? info.adv : 0), 0));
       const on = prevRow ? prevRow.on : pre.worker_id ? pre.worker_id === w.id : info.due > 0.009 || info.unpaidDays > 0;
       const cb = h('input', { type: 'checkbox', checked: on, onchange: total });
