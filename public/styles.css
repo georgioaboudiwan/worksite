@@ -6,7 +6,7 @@
 :root {
   --ink: #12233d; --steel: #2c4a72; --amber: #f2a51e; --amber-2: #e58a0c;
   --bg: #eceef1; --bg2: #e1e5ea; --card: #ffffff; --line: #d8dde4; --line-2: #e8ebef;
-  --text: #121a27; --muted: #5a6577; --faint: #8a94a5;
+  --text: #121a27; --muted: #5a6577; --faint: #8a94a5; --paid: #3566c4; --paid-bg: #e3ebfa;
   --accent: var(--amber); --accent-ink: #231500; --accent-t: #a35d00;
   --good: #188a54; --warn: #b86a00; --hot: #cf412c; --plan: #2e67d1;
   --good-bg: #e3f4ea; --hot-bg: #fbe7e3; --plan-bg: #e5edfb; --warn-bg: #fdf0d9;
@@ -21,7 +21,7 @@
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #0b1220; --bg2: #121c2e; --card: #131d2f; --line: #24324b; --line-2: #1b2740;
-    --text: #e9eff8; --muted: #9aa7bc; --faint: #6d7a91;
+    --text: #e9eff8; --muted: #9aa7bc; --faint: #6d7a91; --paid: #4a7fe0; --paid-bg: #1c2c4c;
     --accent-ink: #1e1200; --accent-t: #f7b84a;
     --good: #3cc488; --warn: #f2b13c; --hot: #ff7a66; --plan: #79a6ff;
     --good-bg: rgb(60 196 136 / .14); --hot-bg: rgb(255 122 102 / .14); --plan-bg: rgb(121 166 255 / .14); --warn-bg: rgb(242 177 60 / .14);
@@ -232,7 +232,10 @@ td.cell.now { background: color-mix(in srgb, var(--amber) 8%, transparent); }
 .cb.planned.has-site { border-color: var(--site); color: var(--site); }
 .cb .sd { position: absolute; top: 3px; inset-inline: 4px; font-size: 10px; line-height: 1.2; font-style: normal; font-weight: 600; opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; color: inherit; }
 .grid-wrap.month .cb .sd { display: none; }
-.cb.paid::after { content: ""; position: absolute; top: 4px; inset-inline-start: 4px; width: 7px; height: 7px; border-radius: 50%; background: currentColor; opacity: .6; }
+.cb.worked.paid { background: var(--paid); color: #fff; }
+.cb.worked.part.paid { background: var(--paid-bg); color: var(--paid); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--paid) 50%, transparent); }
+.cb.paid::after { content: "$"; position: absolute; top: -5px; inset-inline-start: -5px; width: 17px; height: 17px; border-radius: 50%; display: grid; place-items: center; font-size: 10.5px; font-weight: 800; line-height: 1; background: var(--amber); color: #12233d; box-shadow: 0 0 0 2px var(--card); }
+.drow.paid { box-shadow: inset 3px 0 0 var(--paid); }
 .cb.pend { opacity: .45; outline: 2px dashed var(--hot); outline-offset: -2px; }
 .cb.sel { outline: 3px solid var(--amber); outline-offset: -3px; }
 
@@ -265,7 +268,7 @@ td.cell.now { background: color-mix(in srgb, var(--amber) 8%, transparent); }
 .daycard.st-full::before, .daycard.st-half::before, .daycard.st-hours::before { background: var(--good); }
 .daycard.st-planned::before { background: var(--plan); }
 .daycard.st-absent::before { background: var(--hot); }
-.daycard.paid { opacity: .85; } .daycard.pend { opacity: .6; border-style: dashed; }
+.daycard.paid { box-shadow: inset 3px 0 0 var(--paid); } .daycard.pend { opacity: .6; border-style: dashed; }
 .daycard button:disabled { opacity: .45; cursor: not-allowed; }
 .dc-top { display: flex; justify-content: space-between; gap: 10px; align-items: center; }
 .who { display: flex; gap: 12px; align-items: center; cursor: pointer; min-width: 0; }
@@ -597,7 +600,7 @@ html.ts-xl { zoom: 1.25; }
 .drow.st-full::before, .drow.st-half::before, .drow.st-hours::before { background: var(--good); }
 .drow.st-planned::before { background: var(--plan); }
 .drow.st-absent::before { background: var(--hot); }
-.drow.pend { opacity: .6; } .drow.paid { opacity: .85; }
+.drow.pend { opacity: .6; }
 .dr-top { display: flex; align-items: center; gap: 10px; }
 .dr-who { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; border: 0; background: none; padding: 0; text-align: start; color: inherit; }
 .dr-main { min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }

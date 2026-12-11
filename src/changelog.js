@@ -5,6 +5,7 @@ export const CHANGELOG = [
     items: [
       { en: 'Pay up to a date: each worker shows what he earned for the open days and any advance already given.', ar: 'الدفع حتى تاريخ: يظهر لكل عامل المستحق عن الأيام المفتوحة وأي سلفة سبق دفعها.' },
       { en: 'Advances are not deducted unless you choose to deduct them for that worker.', ar: 'لا تُخصم السلفة إلا إذا اخترت خصمها لذلك العامل.' },
+      { en: 'Paid days now stand out in the planner: blue with a gold $ badge.', ar: 'تظهر الأيام المدفوعة بوضوح في التخطيط: باللون الأزرق مع شارة $ ذهبية.' },
       { en: 'Days fully covered by an earlier payment can be marked as paid with no extra amount.', ar: 'يمكن تسجيل الأيام المغطاة بدفعة سابقة كمدفوعة دون إدخال مبلغ إضافي.' }
     ]
   },

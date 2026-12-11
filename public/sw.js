@@ -1,4 +1,4 @@
-const CACHE = 'worksite-v29';
+const CACHE = 'worksite-v30';
 const SHELL = ['./', 'index.html', 'styles.css', 'pdoc.css', 'manifest.webmanifest',
   'js/app.js', 'js/store.js', 'js/util.js', 'js/i18n.js', 'js/docs.js', 'icons/icon.svg', 'icons/icon-192.png', 'fonts/readex-arabic.woff2', 'fonts/readex-latin.woff2'];
 
