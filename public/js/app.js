@@ -68,7 +68,8 @@ function payInfo(wid, until = today()) {
   const credit = round2(given - sum(S.data.entries.filter(e => e.worker_id === wid && e.paid_by), e => e.amount)
     - sum(S.data.adjustments.filter(a => a.worker_id === wid && a.paid_by), adjSigned));
   const hasLoose = S.data.payments.some(p => p.worker_id === wid && !p.until);
-  return { paidDays, unpaidDays, paidUntil, due, open, adv: Math.max(credit, 0), prev: Math.max(-credit, 0), hasLoose };
+  const lastDay = [...S.data.entries.filter(e => e.worker_id === wid && worked(e) && !e.paid_by && !e.del_by && e.day <= until), ...S.data.adjustments.filter(x => x.worker_id === wid && !x.paid_by && x.day <= until)].map(x => x.day).sort().pop() || null;
+  return { paidDays, unpaidDays, paidUntil, due, open, adv: Math.max(credit, 0), prev: Math.max(-credit, 0), hasLoose, lastDay };
 }
 
 async function refreshData() {
@@ -124,11 +125,11 @@ function settleSheet(pre = {}) {
     const u = until.value || today();
     const keepRows = new Map([...rows].map(([k, r]) => [k, { on: r.cb.checked, val: r.edited ? r.amt.value : null, deduct: r.deduct() }]));
     rows.clear();
-    const ws = S.data.workers.filter(w => inScope(w) && (w.active || payInfo(w.id, u).due > 0.009 || payInfo(w.id, u).unpaidDays > 0)).sort((a, b) => a.name.localeCompare(b.name));
+    const ws = S.data.workers.filter(w => pre.only ? w.id === pre.worker_id : inScope(w) && (w.active || payInfo(w.id, u).due > 0.009 || payInfo(w.id, u).unpaidDays > 0)).sort((a, b) => a.name.localeCompare(b.name));
     list.replaceChildren(...ws.map(w => {
       const info = payInfo(w.id, u);
       const prevRow = keepRows.get(w.id);
-      let deduct = prevRow ? prevRow.deduct : false;
+      let deduct = prevRow ? prevRow.deduct : !!pre.deduct;
       const calc = () => round2(Math.max(info.open + info.prev - (deduct ? info.adv : 0), 0));
       const on = prevRow ? prevRow.on : pre.worker_id ? pre.worker_id === w.id : info.due > 0.009 || info.unpaidDays > 0;
       const cb = h('input', { type: 'checkbox', checked: on, onchange: total });
@@ -136,7 +137,7 @@ function settleSheet(pre = {}) {
       const row = { cb, amt, info, deduct: () => deduct, edited: prevRow?.val != null };
       rows.set(w.id, row);
       const iso = v => `\u2066${usd(v)}\u2069`;
-      const facts = [`${t('unpaidDays')}: ${daysTxt(info.unpaidDays)}`, info.unpaidDays > 0 && `${t('earnedForDays')} ${iso(info.open)}`, info.prev > 0.009 && `${t('prevBalance')} ${iso(info.prev)}`, info.paidUntil && `${t('paidUntil')} ${dayLabel(info.paidUntil)}`].filter(Boolean).join(' · ');
+      const facts = [`${t('unpaidDays')}: ${daysTxt(info.unpaidDays)}`, info.lastDay && info.lastDay < u && `${t('lastWorked')} ${dayLabel(info.lastDay)}`, info.unpaidDays > 0 && `${t('earnedForDays')} ${iso(info.open)}`, info.prev > 0.009 && `${t('prevBalance')} ${iso(info.prev)}`, info.paidUntil && `${t('paidUntil')} ${dayLabel(info.paidUntil)}`].filter(Boolean).join(' · ');
       const advBtn = info.adv > 0.009 && h('button', { type: 'button', class: 'adv-tog' + (deduct ? ' on' : ''), 'aria-pressed': String(deduct), onclick: () => {
         deduct = !deduct;
         advBtn.classList.toggle('on', deduct);
@@ -164,17 +165,19 @@ function settleSheet(pre = {}) {
   draw(); drawCur();
   const form = h('form', { class: 'form' }, h('p', { class: 'muted' }, t('payUntilHint')), field(t('untilDate'), until), list, totalEl,
     h('div', { class: 'row2' }, field(t('method'), method), field(t('currency'), curSeg)), rateF, field(t('note'), note));
-  sheet(t('payUntil'), form, async () => {
+  sheet(pre.only ? t('closeAccount') : t('payUntil'), form, async () => {
     const picked = [...rows].filter(([, r]) => r.cb.checked);
     const bad = picked.find(([, r]) => !(Number(r.amt.value) > 0) && !(r.info.hasLoose && r.info.unpaidDays > 0));
     if (bad) throw new Error(t('needAmount', { name: workerById(bad[0])?.name || '' }));
     const items = picked.map(([worker_id, r]) => ({ worker_id, amount: Math.max(round2(Number(r.amt.value) || 0), 0) }));
     if (!items.length) throw new Error(t('chooseWorkers'));
-    if (!confirm(t('confirmSettle', { amount: usd(sum(items, i => i.amount)), n: items.length, date: dayLabel(until.value) }))) throw Object.assign(new Error(''), { silent: true });
+    const lastOf = id => rows.get(id).info.lastDay || until.value;
+    const msg = items.length === 1 ? t('confirmSettleOne', { amount: usd(items[0].amount), name: workerById(items[0].worker_id)?.name || '', date: dayLabel(lastOf(items[0].worker_id)) }) : t('confirmSettle', { amount: usd(sum(items, i => i.amount)), n: items.length, date: dayLabel(until.value) });
+    if (!confirm(msg)) throw Object.assign(new Error(''), { silent: true });
     await S.store.settle({ until: until.value, paid_on: today(), currency: cur, lbp_rate: Math.round(Number(rate.value)), method: method.value, note: note.value.trim() || null, items });
     await refreshData();
     toast(t('settled'));
-  }, null, { saveLabel: t('payUntil') });
+  }, null, { saveLabel: pre.only ? t('closeAccount') : t('payUntil') });
 }
 
 function approvalsCard() {
@@ -955,7 +958,8 @@ function viewWorker() {
       h('button', { class: 'icon-btn', 'aria-label': t('editWorker'), onclick: () => editWorker(w) }, icon('edit'))),
     h('div', { class: 'card balcard ' + (bal > 0.009 ? 'hot' : 'good') },
       h('div', null, h('span', { class: 'kl' }, bal < -0.009 ? t('advance') : t('balance')), h('strong', { class: 'big' }, usd(Math.abs(bal))), h('small', { class: 'muted block' }, lbp(Math.abs(bal)))),
-      h('button', { class: 'btn', onclick: () => settleSheet({ worker_id: w.id }) }, t('payUntil'))),
+      h('div', { class: 'balbtns' }, h('button', { class: 'btn', onclick: () => settleSheet({ worker_id: w.id }) }, t('payUntil')),
+        !isForeman() && h('button', { class: 'btn ghost', onclick: () => settleSheet({ worker_id: w.id, only: true, deduct: true, until: today() }) }, t('closeAccount')))),
     (() => {
       const pi = payInfo(w.id);
       return h('div', { class: 'kpis three pay' },

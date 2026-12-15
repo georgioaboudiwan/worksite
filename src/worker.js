@@ -737,19 +737,23 @@ async function api(req, env, url, ctx) {
     const stmts = [];
     const out = [];
     for (const it of clean2) {
+      const last = await env.DB.prepare(`SELECT MAX(d) AS d FROM (
+        SELECT MAX(day) AS d FROM entries WHERE owner_id = ?1 AND worker_id = ?2 AND day <= ?3 AND paid_by IS NULL AND del_by IS NULL AND status = 'worked'
+        UNION ALL SELECT MAX(day) FROM adjustments WHERE owner_id = ?1 AND worker_id = ?2 AND day <= ?3 AND paid_by IS NULL)`).bind(owner, it.worker_id, until).first();
+      const upto = last?.d || until;
       let pid;
       if (it.amount > 0) {
         pid = crypto.randomUUID();
         stmts.push(env.DB.prepare(`INSERT INTO payments (id, owner_id, worker_id, paid_on, kind, amount, currency, lbp_amount, lbp_rate, method, note, until)
           VALUES (?, ?, ?, ?, 'wage', ?, ?, ?, ?, ?, ?, ?)`).bind(pid, owner, it.worker_id, paidOn, it.amount, currency,
-          currency === 'LBP' ? Math.round(it.amount * rate) : null, currency === 'LBP' ? rate : null, pm, note, until));
+          currency === 'LBP' ? Math.round(it.amount * rate) : null, currency === 'LBP' ? rate : null, pm, note, upto));
       } else {
         const prev = await env.DB.prepare('SELECT id FROM payments WHERE owner_id = ? AND worker_id = ? AND until IS NULL ORDER BY paid_on DESC, rowid DESC LIMIT 1').bind(owner, it.worker_id).first();
         if (!prev) throw new HttpError(400, 'No earlier payment covers these days');
         pid = prev.id;
-        stmts.push(env.DB.prepare('UPDATE payments SET until = ? WHERE id = ? AND owner_id = ?').bind(until, pid, owner));
+        stmts.push(env.DB.prepare('UPDATE payments SET until = ? WHERE id = ? AND owner_id = ?').bind(upto, pid, owner));
       }
-      out.push({ ...it, id: pid });
+      out.push({ ...it, id: pid, until: upto });
       stmts.push(
         env.DB.prepare("UPDATE entries SET paid_by = ? WHERE owner_id = ? AND worker_id = ? AND day <= ? AND paid_by IS NULL AND del_by IS NULL AND status = 'worked'").bind(pid, owner, it.worker_id, until),
         env.DB.prepare('UPDATE adjustments SET paid_by = ? WHERE owner_id = ? AND worker_id = ? AND day <= ? AND paid_by IS NULL').bind(pid, owner, it.worker_id, until));

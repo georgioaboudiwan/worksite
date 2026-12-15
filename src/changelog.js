@@ -1,5 +1,13 @@
 export const CHANGELOG = [
   {
+    version: '1.15.0',
+    date: '2026-12-15',
+    items: [
+      { en: 'New Settle in full button on the worker page: pays everything he is owed, advances included, in one step.', ar: 'زر جديد «تصفية الحساب» في صفحة العامل: يدفع كل المستحق له، مع خصم السلف، بخطوة واحدة.' },
+      { en: 'Paid until now shows the last day the worker actually worked, not the date you picked.', ar: '«مدفوع حتى» يُظهر الآن آخر يوم عمل فعلي للعامل، وليس التاريخ المختار.' }
+    ]
+  },
+  {
     version: '1.14.0',
     date: '2026-12-15',
     items: [
