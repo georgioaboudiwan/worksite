@@ -1,5 +1,13 @@
 export const CHANGELOG = [
   {
+    version: '1.14.0',
+    date: '2026-12-15',
+    items: [
+      { en: 'The admin can reset a user\'s password from Settings and give them a temporary password.', ar: 'يمكن للمسؤول إعادة تعيين كلمة مرور أي مستخدم من الإعدادات وإعطاؤه كلمة مرور مؤقتة.' },
+      { en: 'After signing in with a temporary password, the user chooses a new one.', ar: 'بعد الدخول بكلمة المرور المؤقتة، يختار المستخدم كلمة مرور جديدة.' }
+    ]
+  },
+  {
     version: '1.13.0',
     date: '2026-12-11',
     items: [

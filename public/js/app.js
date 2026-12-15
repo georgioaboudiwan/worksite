@@ -1475,6 +1475,7 @@ function viewSettings() {
     S.store.demo && h('p', { class: 'banner' }, t('demo')),
     leaveBtn,
     S.data.admin && h('button', { class: 'btn ghost', onclick: () => { S.logs = null; S.view = 'logs'; render(); window.scrollTo(0, 0); } }, icon('docs'), ' ', t('activityLog')),
+    S.data.admin && h('button', { class: 'btn ghost', onclick: resetUserPassword }, t('resetUserPw')),
     !fm && h('button', { class: 'btn ghost', onclick: exportCsv }, t('exportCsv')),
     !S.store.demo && h('button', { class: 'btn ghost', onclick: changePassword }, t('changePassword')),
     h('button', { class: 'btn danger ghost', onclick: async () => { await S.store.signOut(); try { localStorage.removeItem('worksite_mode'); } catch {} location.reload(); } }, t('signOut')));
@@ -1882,11 +1883,26 @@ function authScreen(msg) {
       !invited && h('button', { class: 'btn ghost wide', onclick: async () => { try { localStorage.setItem('worksite_mode', 'demo'); } catch {} S.store = createStore(true); await boot(); } }, t('tryDemo')))));
 }
 
-function changePassword() {
+function changePassword(forced = false) {
   const cur = h('input', { type: 'password', required: true, maxlength: '128', autocomplete: 'current-password' });
   const pw = h('input', { type: 'password', required: true, minlength: '10', maxlength: '128', autocomplete: 'new-password' });
-  sheet(t('changePassword'), h('form', { class: 'form' }, field(t('currentPassword'), cur), field(t('newPassword'), pw, t('pwRule'))),
-    async () => { await S.store.changePassword(cur.value, pw.value); toast(t('saved')); });
+  const form = forced === true
+    ? h('form', { class: 'form' }, h('p', { class: 'banner' }, t('mustChangePw')), field(t('newPassword'), pw, t('pwRule')))
+    : h('form', { class: 'form' }, field(t('currentPassword'), cur), field(t('newPassword'), pw, t('pwRule')));
+  sheet(t('changePassword'), form, async () => { await S.store.changePassword(forced === true ? '' : cur.value, pw.value); toast(t('saved')); });
+}
+
+function resetUserPassword() {
+  const email = h('input', { type: 'email', required: true, maxlength: '254', autocomplete: 'off', inputmode: 'email', dir: 'ltr' });
+  sheet(t('resetUserPw'), h('form', { class: 'form' }, h('p', { class: 'muted' }, t('resetUserPwHint')), field(t('email'), email)), async () => {
+    if (!confirm(t('confirmResetPw', { email: `\u2066${email.value.trim()}\u2069` }))) throw Object.assign(new Error(''), { silent: true });
+    const r = await S.store.resetPassword(email.value.trim());
+    const pwEl = h('div', { class: 'temp-pw', dir: 'ltr' }, r.password);
+    const done = h('form', { class: 'form' }, h('p', null, t('tempPwFor', { email: `\u2066${r.email}\u2069` })), pwEl,
+      h('button', { type: 'button', class: 'btn ghost', onclick: async () => { try { await navigator.clipboard.writeText(r.password); toast(t('copiedOk')); } catch { fail(new Error(t('error'))); } } }, icon('copy'), ' ', t('copy')),
+      h('p', { class: 'muted' }, t('tempPwHint')));
+    setTimeout(() => sheet(t('resetUserPw'), done, async () => {}, null, { saveLabel: t('done') }), 250);
+  }, null, { saveLabel: t('resetPw') });
 }
 
 async function boot() {
@@ -1903,6 +1919,7 @@ async function boot() {
   landing();
   render();
   document.documentElement.classList.remove('booting');
+  if (s.must_change) changePassword(true);
 }
 
 function bootFail() {

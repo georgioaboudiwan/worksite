@@ -112,11 +112,11 @@ async function createSession(env, userId) {
 async function currentUser(req, env) {
   const token = readCookie(req);
   if (!token) return null;
-  const row = await env.DB.prepare(`SELECT s.user_id, s.expires_at, u.email, m.owner_id, m.role
+  const row = await env.DB.prepare(`SELECT s.user_id, s.expires_at, u.email, u.must_change, m.owner_id, m.role
     FROM sessions s JOIN users u ON u.id = s.user_id LEFT JOIN members m ON m.user_id = u.id WHERE s.token_hash = ?`)
     .bind(await sha256(token)).first();
   if (!row || row.expires_at < Date.now()) return null;
-  return { id: row.user_id, email: row.email, owner: row.owner_id || row.user_id, role: row.role || 'owner', primary: !row.owner_id };
+  return { id: row.user_id, email: row.email, owner: row.owner_id || row.user_id, role: row.role || 'owner', primary: !row.owner_id, mustChange: !!row.must_change };
 }
 
 export function normPhone(v) {
@@ -524,7 +524,7 @@ async function api(req, env, url, ctx) {
   if (path === '/api/version' && method === 'GET') return json({ build: env.BUILD_ID || 'dev' });
 
   const user = await currentUser(req, env);
-  if (path === '/api/me' && method === 'GET') return json({ user: user && { email: user.email, role: user.role, primary: user.primary } });
+  if (path === '/api/me' && method === 'GET') return json({ user: user && { email: user.email, role: user.role, primary: user.primary, must_change: user.mustChange } });
   if (!user) throw new HttpError(401, 'Not signed in');
   const owner = user.owner;
   const admin = isAdmin(env, user);
@@ -534,11 +534,11 @@ async function api(req, env, url, ctx) {
     await throttle(env, `pw:${user.id}`, 5, 3600);
     const b = await readBody(req);
     const u = await env.DB.prepare('SELECT pw_hash, pw_salt, pw_iter FROM users WHERE id = ?').bind(user.id).first();
-    if (!safeEqual(await pbkdf2(String(b.current || ''), u.pw_salt, u.pw_iter), u.pw_hash)) throw new HttpError(401, 'Current password is wrong');
+    if (!user.mustChange && !safeEqual(await pbkdf2(String(b.current || ''), u.pw_salt, u.pw_iter), u.pw_hash)) throw new HttpError(401, 'Current password is wrong');
     const password = checkPassword(b.password);
     const salt = randomToken(16);
     await env.DB.batch([
-      env.DB.prepare('UPDATE users SET pw_hash = ?, pw_salt = ?, pw_iter = ? WHERE id = ?').bind(await pbkdf2(password, salt, PBKDF2_ITER), salt, PBKDF2_ITER, user.id),
+      env.DB.prepare('UPDATE users SET pw_hash = ?, pw_salt = ?, pw_iter = ?, must_change = 0 WHERE id = ?').bind(await pbkdf2(password, salt, PBKDF2_ITER), salt, PBKDF2_ITER, user.id),
       env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(user.id)
     ]);
     return json({ ok: true }, 200, { 'set-cookie': await createSession(env, user.id) });
@@ -782,6 +782,27 @@ async function api(req, env, url, ctx) {
     const { results } = await env.DB.prepare(sql).bind(owner, ...ids).all();
     log(b.approve ? 'delete_approved' : 'delete_rejected', 'entries', null, { rows: results });
     return json({ ids: results.map(r => r.id), rows: b.approve ? [] : results.map(r => shape(r)) });
+  }
+
+  if (path === '/api/admin/reset-password' && method === 'POST') {
+    if (!admin) throw new HttpError(403, 'Not allowed');
+    await throttle(env, `adminreset:${user.id}`, 20, 3600);
+    const b = await readBody(req);
+    const email = cleanEmail(b.email);
+    const target = await env.DB.prepare('SELECT id FROM users WHERE email = ?').bind(email).first();
+    if (!target) throw new HttpError(404, 'No account with this email');
+    if (target.id === user.id) throw new HttpError(400, 'Use change password for your own account');
+    const alphabet = 'abcdefghjkmnpqrstuvwxyz23456789';
+    const bytes = crypto.getRandomValues(new Uint8Array(12));
+    const temp = [...bytes].map(x => alphabet[x % alphabet.length]).join('').replace(/(.{4})(?=.)/g, '$1-');
+    const salt = randomToken(16);
+    await env.DB.batch([
+      env.DB.prepare('UPDATE users SET pw_hash = ?, pw_salt = ?, pw_iter = ?, must_change = 1 WHERE id = ?').bind(await pbkdf2(temp, salt, PBKDF2_ITER), salt, PBKDF2_ITER, target.id),
+      env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(target.id),
+      env.DB.prepare('DELETE FROM throttle WHERE key = ?').bind(`login:${email}`)
+    ]);
+    log('password_reset', 'users', target.id, { email });
+    return json({ email, password: temp });
   }
 
   if (path === '/api/admin/logs' && method === 'GET') {

@@ -71,6 +71,7 @@ function apiStore() {
     signIn: (email, password) => call('POST', 'login', { email, password }),
     signUp: async (email, password, invite) => ({ session: await call('POST', 'signup', { email, password, invite: invite || undefined }) }),
     changePassword: (current, password) => call('POST', 'password', { current, password }),
+    resetPassword: email => call('POST', 'admin/reset-password', { email }),
     signOut: async () => { clearLocal(); queue = []; try { await call('POST', 'logout', {}); } catch {} },
     async load() {
       try { const d = await call('GET', 'data'); writeJSON(CACHE_KEY, d); return d; }
